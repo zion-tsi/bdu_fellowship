@@ -46,3 +46,19 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+/lib/generated/prisma
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Node.js backend
+backend/node_modules/
+backend/generated/
+backend/dist/
+
+# Flutter
+.dart_tool/
+build/

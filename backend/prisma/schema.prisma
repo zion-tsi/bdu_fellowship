@@ -1,0 +1,822 @@
+// BDU-CSF — PostgreSQL data model
+// Prisma ORM 6.x. The backend is the source of truth; Flutter offline data is a separate local store.
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserAccountStatus {
+  INVITED
+  ACTIVE
+  SUSPENDED
+  DISABLED
+}
+
+enum StudentStatus {
+  ACTIVE
+  GRADUATED
+  SUSPENDED
+  WITHDRAWN
+}
+
+enum EnrollmentStatus {
+  ACTIVE
+  TRANSFERRED
+  COMPLETED
+  WITHDRAWN
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+  PREFER_NOT_TO_SAY
+}
+
+enum RoleScopeType {
+  UNIVERSITY
+  CAMPUS
+  BATCH
+  TEAM
+}
+
+enum LeadershipPosition {
+  MAIN_LEADER
+  BATCH_COORDINATOR
+  TEAM_LEADER
+}
+
+enum AppointmentStatus {
+  ACTIVE
+  COMPLETED
+  ENDED_EARLY
+  REPLACED
+}
+
+enum LeadershipChangeType {
+  APPOINTED
+  REPLACED
+  ROLE_CHANGED
+  ENDED_EARLY
+  COMPLETED
+}
+
+enum TeamStatus {
+  ACTIVE
+  DISSOLVED
+}
+
+enum TeamMembershipStatus {
+  ACTIVE
+  ENDED
+  TRANSFERRED
+}
+
+enum FamilyRelationship {
+  CHILD
+  MOTHER
+  FATHER
+  BIG_BROTHER
+  BIG_SISTER
+}
+
+enum FamilyStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum GAMemberKind {
+  STUDENT_LEADER
+  NGO_STAFF
+}
+
+enum GAMembershipStatus {
+  ACTIVE
+  ENDED
+}
+
+enum WorkflowStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+  RETURNED
+}
+
+enum ReviewDecision {
+  APPROVE
+  REJECT
+  RETURN_FOR_REVISION
+  COMMENT
+}
+
+enum ActivityStatus {
+  DRAFT
+  PUBLISHED
+  CANCELLED
+  COMPLETED
+}
+
+enum ParticipationStatus {
+  REGISTERED
+  ATTENDED
+  ABSENT
+  EXCUSED
+}
+
+enum AnnouncementScope {
+  UNIVERSITY
+  CAMPUS
+  BATCH
+  TEAM
+}
+
+enum NotificationType {
+  ANNOUNCEMENT
+  ACTIVITY
+  LEADERSHIP
+  FAMILY
+  GENERAL_ASSEMBLY
+  SYSTEM
+}
+
+enum SyncOperationStatus {
+  PENDING
+  PROCESSING
+  SUCCEEDED
+  FAILED
+  CONFLICT
+}
+
+enum DocumentOwnerType {
+  STUDENT
+  FAMILY
+  TEAM
+  ACTIVITY
+  GENERAL_ASSEMBLY
+  OTHER
+}
+
+model University {
+  id            String         @id @default(uuid()) @db.Uuid
+  name          String
+  shortName     String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  campuses      Campus[]
+  academicYears AcademicYear[]
+}
+
+model Campus {
+  id                     String                  @id @default(uuid()) @db.Uuid
+  universityId           String                  @db.Uuid
+  name                   String
+  code                   String                  @unique
+  isActive               Boolean                 @default(true)
+  createdAt              DateTime                @default(now())
+  updatedAt              DateTime                @updatedAt
+  university             University              @relation(fields: [universityId], references: [id], onDelete: Restrict)
+  departments            Department[]
+  batches                Batch[]
+  enrollments            CampusEnrollment[]
+  leadershipAppointments LeadershipAppointment[]
+  teams                  Team[]
+  families               Family[]
+  generalAssembly        GeneralAssembly?
+  staffAssignments       StaffCampusAssignment[]
+  roleAssignments        UserRoleAssignment[]
+  announcements          Announcement[]
+  activities             Activity[]
+
+  @@unique([universityId, name])
+  @@index([universityId])
+}
+
+model AcademicYear {
+  id           String                  @id @default(uuid()) @db.Uuid
+  universityId String                  @db.Uuid
+  name         String // e.g. 2019 E.C.
+  startsOn     DateTime                @db.Date
+  endsOn       DateTime                @db.Date
+  createdAt    DateTime                @default(now())
+  university   University              @relation(fields: [universityId], references: [id], onDelete: Restrict)
+  semesters    Semester[]
+  enrollments  CampusEnrollment[]
+  appointments LeadershipAppointment[]
+
+  @@unique([universityId, name])
+  @@index([universityId, startsOn])
+}
+
+model Semester {
+  id             String           @id @default(uuid()) @db.Uuid
+  academicYearId String           @db.Uuid
+  name           String // Semester 1, Semester 2, summer, etc.
+  startsOn       DateTime         @db.Date
+  endsOn         DateTime         @db.Date
+  academicYear   AcademicYear     @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  plans          SemesterPlan[]
+  reports        SemesterReport[]
+  activities     Activity[]
+
+  @@unique([academicYearId, name])
+}
+
+model Department {
+  id          String             @id @default(uuid()) @db.Uuid
+  campusId    String             @db.Uuid
+  name        String
+  code        String?
+  isActive    Boolean            @default(true)
+  campus      Campus             @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  enrollments CampusEnrollment[]
+
+  @@unique([campusId, name])
+  @@unique([campusId, code])
+}
+
+model Batch {
+  id                  String                    @id @default(uuid()) @db.Uuid
+  campusId            String                    @db.Uuid
+  name                String // data-driven; do not assume the same range at every campus
+  sortOrder           Int
+  isActive            Boolean                   @default(true)
+  campus              Campus                    @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  enrollments         CampusEnrollment[]
+  appointments        LeadershipAppointment[]
+  roleAssignments     UserRoleAssignment[]
+  announcementTargets AnnouncementBatchTarget[]
+
+  @@unique([campusId, name])
+  @@unique([campusId, sortOrder])
+}
+
+model User {
+  id                    String                    @id @default(uuid()) @db.Uuid
+  email                 String?                   @unique
+  phone                 String?                   @unique
+  passwordHash          String?
+  accountStatus         UserAccountStatus         @default(INVITED)
+  emailVerifiedAt       DateTime?
+  phoneVerifiedAt       DateTime?
+  lastLoginAt           DateTime?
+  createdAt             DateTime                  @default(now())
+  updatedAt             DateTime                  @updatedAt
+  student               Student?
+  ngoStaff              NGOStaff?
+  roleAssignments       UserRoleAssignment[]      @relation("AssignedUserRoles")
+  rolesGranted          UserRoleAssignment[]      @relation("RoleGrantor")
+  refreshTokens         RefreshToken[]
+  appointmentsMade      LeadershipAppointment[]   @relation("AppointmentAssigner")
+  leadershipChangesMade LeadershipChangeHistory[] @relation("LeadershipChangeAuthor")
+  staffAssignmentsMade  StaffCampusAssignment[]   @relation("StaffAssignmentAuthor")
+  familyAssignmentsMade FamilyAssignmentHistory[] @relation("FamilyAssignmentAuthor")
+  gaReviews             GAReview[]
+  auditLogs             AuditLog[]                @relation("AuditActor")
+  announcementsCreated  Announcement[]            @relation("AnnouncementAuthor")
+  documentsUploaded     Document[]                @relation("DocumentUploader")
+  notifications         NotificationRecipient[]
+  devices               DeviceRegistration[]
+  syncOperations        SyncOperation[]
+
+  @@index([accountStatus])
+}
+
+model Student {
+  id                      String                    @id @default(uuid()) @db.Uuid
+  userId                  String                    @unique @db.Uuid
+  studentNumber           String                    @unique
+  firstName               String
+  middleName              String?
+  lastName                String
+  gender                  Gender?
+  dateOfBirth             DateTime?                 @db.Date
+  status                  StudentStatus             @default(ACTIVE)
+  createdAt               DateTime                  @default(now())
+  updatedAt               DateTime                  @updatedAt
+  user                    User                      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  statusHistory           StudentStatusHistory[]
+  enrollments             CampusEnrollment[]
+  appointments            LeadershipAppointment[]
+  teamMemberships         TeamMembership[]
+  familyMemberships       FamilyMembership[]
+  familyAssignmentHistory FamilyAssignmentHistory[]
+  gaMemberships           GAMembership[]
+  participations          ActivityParticipation[]
+
+  @@index([lastName, firstName])
+  @@index([status])
+}
+
+model StudentStatusHistory {
+  id          String         @id @default(uuid()) @db.Uuid
+  studentId   String         @db.Uuid
+  fromStatus  StudentStatus?
+  toStatus    StudentStatus
+  reason      String?
+  effectiveAt DateTime       @default(now())
+  recordedAt  DateTime       @default(now())
+  student     Student        @relation(fields: [studentId], references: [id], onDelete: Restrict)
+
+  @@index([studentId, effectiveAt])
+}
+
+model CampusEnrollment {
+  id                String             @id @default(uuid()) @db.Uuid
+  studentId         String             @db.Uuid
+  campusId          String             @db.Uuid
+  departmentId      String             @db.Uuid
+  batchId           String             @db.Uuid
+  academicYearId    String             @db.Uuid
+  status            EnrollmentStatus   @default(ACTIVE)
+  startedAt         DateTime
+  endedAt           DateTime?
+  endReason         String?
+  createdAt         DateTime           @default(now())
+  student           Student            @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  campus            Campus             @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  department        Department         @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  batch             Batch              @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  academicYear      AcademicYear       @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  familyMemberships FamilyMembership[]
+
+  @@index([studentId, status])
+  @@index([campusId, batchId, status])
+}
+
+model Role {
+  id          String               @id @default(uuid()) @db.Uuid
+  name        String               @unique
+  description String?
+  isSystem    Boolean              @default(false)
+  permissions RolePermission[]
+  assignments UserRoleAssignment[]
+}
+
+model Permission {
+  id          String           @id @default(uuid()) @db.Uuid
+  key         String           @unique
+  description String?
+  roles       RolePermission[]
+}
+
+model RolePermission {
+  roleId       String     @db.Uuid
+  permissionId String     @db.Uuid
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model UserRoleAssignment {
+  id          String        @id @default(uuid()) @db.Uuid
+  userId      String        @db.Uuid
+  roleId      String        @db.Uuid
+  scopeType   RoleScopeType
+  campusId    String?       @db.Uuid
+  batchId     String?       @db.Uuid
+  teamId      String?       @db.Uuid
+  grantedById String?       @db.Uuid
+  grantedAt   DateTime      @default(now())
+  revokedAt   DateTime?
+  user        User          @relation("AssignedUserRoles", fields: [userId], references: [id], onDelete: Restrict)
+  role        Role          @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  campus      Campus?       @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  batch       Batch?        @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  team        Team?         @relation(fields: [teamId], references: [id], onDelete: Restrict)
+  grantedBy   User?         @relation("RoleGrantor", fields: [grantedById], references: [id], onDelete: Restrict)
+
+  @@index([userId, revokedAt])
+  @@index([scopeType, campusId, batchId, teamId])
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  deviceId  String?
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model LeadershipAppointment {
+  id                    String                    @id @default(uuid()) @db.Uuid
+  studentId             String                    @db.Uuid
+  position              LeadershipPosition
+  campusId              String                    @db.Uuid
+  batchId               String?                   @db.Uuid
+  teamId                String?                   @db.Uuid
+  academicYearId        String                    @db.Uuid
+  isCampusHead          Boolean                   @default(false) // valid only for MAIN_LEADER; CMS membership derives from this
+  status                AppointmentStatus         @default(ACTIVE)
+  appointedAt           DateTime
+  plannedEndAt          DateTime?
+  endedAt               DateTime?
+  reason                String?
+  appointedById         String                    @db.Uuid
+  replacesAppointmentId String?                   @unique @db.Uuid
+  student               Student                   @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  campus                Campus                    @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  batch                 Batch?                    @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  team                  Team?                     @relation(fields: [teamId], references: [id], onDelete: Restrict)
+  academicYear          AcademicYear              @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  appointedBy           User                      @relation("AppointmentAssigner", fields: [appointedById], references: [id], onDelete: Restrict)
+  replaces              LeadershipAppointment?    @relation("AppointmentReplacement", fields: [replacesAppointmentId], references: [id], onDelete: Restrict)
+  replacement           LeadershipAppointment?    @relation("AppointmentReplacement")
+  changes               LeadershipChangeHistory[]
+  gaMemberships         GAMembership[]
+
+  @@index([studentId, status])
+  @@index([campusId, position, academicYearId])
+  @@index([batchId, position, status])
+  @@index([teamId, position, status])
+}
+
+model LeadershipChangeHistory {
+  id             String                @id @default(uuid()) @db.Uuid
+  appointmentId  String                @db.Uuid
+  changeType     LeadershipChangeType
+  changedAt      DateTime              @default(now())
+  reason         String?
+  authorizedById String                @db.Uuid
+  notes          String?
+  appointment    LeadershipAppointment @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
+  authorizedBy   User                  @relation("LeadershipChangeAuthor", fields: [authorizedById], references: [id], onDelete: Restrict)
+
+  @@index([appointmentId, changedAt])
+}
+
+model NGOStaff {
+  id                String                  @id @default(uuid()) @db.Uuid
+  userId            String                  @unique @db.Uuid
+  staffNumber       String?                 @unique
+  firstName         String
+  lastName          String
+  isActive          Boolean                 @default(true)
+  createdAt         DateTime                @default(now())
+  user              User                    @relation(fields: [userId], references: [id], onDelete: Restrict)
+  campusAssignments StaffCampusAssignment[]
+  gaMemberships     GAMembership[]
+}
+
+model StaffCampusAssignment {
+  id             String         @id @default(uuid()) @db.Uuid
+  staffId        String         @db.Uuid
+  campusId       String         @db.Uuid
+  assignedAt     DateTime       @default(now())
+  endedAt        DateTime?
+  assignedById   String         @db.Uuid
+  responsibility String?
+  staff          NGOStaff       @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  campus         Campus         @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  assignedBy     User           @relation("StaffAssignmentAuthor", fields: [assignedById], references: [id], onDelete: Restrict)
+  gaMemberships  GAMembership[]
+
+  @@index([staffId, endedAt])
+  @@index([campusId, endedAt])
+}
+
+model Team {
+  id                  String                   @id @default(uuid()) @db.Uuid
+  campusId            String                   @db.Uuid
+  name                String
+  description         String?
+  status              TeamStatus               @default(ACTIVE)
+  createdAt           DateTime                 @default(now())
+  dissolvedAt         DateTime?
+  campus              Campus                   @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  memberships         TeamMembership[]
+  appointments        LeadershipAppointment[]
+  roleAssignments     UserRoleAssignment[]
+  announcementTargets AnnouncementTeamTarget[]
+
+  @@unique([campusId, name])
+  @@index([campusId, status])
+}
+
+model TeamMembership {
+  id        String               @id @default(uuid()) @db.Uuid
+  teamId    String               @db.Uuid
+  studentId String               @db.Uuid
+  joinedAt  DateTime             @default(now())
+  endedAt   DateTime?
+  status    TeamMembershipStatus @default(ACTIVE)
+  endReason String?
+  team      Team                 @relation(fields: [teamId], references: [id], onDelete: Restrict)
+  student   Student              @relation(fields: [studentId], references: [id], onDelete: Restrict)
+
+  @@index([teamId, status])
+  @@index([studentId, status])
+}
+
+model Family {
+  id                String                    @id @default(uuid()) @db.Uuid
+  campusId          String                    @db.Uuid
+  name              String
+  status            FamilyStatus              @default(ACTIVE)
+  createdAt         DateTime                  @default(now())
+  campus            Campus                    @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  memberships       FamilyMembership[]
+  assignmentHistory FamilyAssignmentHistory[]
+
+  @@unique([campusId, name])
+  @@index([campusId, status])
+}
+
+model FamilyMembership {
+  id                 String             @id @default(uuid()) @db.Uuid
+  familyId           String             @db.Uuid
+  studentId          String             @db.Uuid
+  relationship       FamilyRelationship
+  campusEnrollmentId String?            @db.Uuid
+  startedAt          DateTime           @default(now())
+  endedAt            DateTime?
+  endReason          String?
+  family             Family             @relation(fields: [familyId], references: [id], onDelete: Restrict)
+  student            Student            @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  campusEnrollment   CampusEnrollment?  @relation(fields: [campusEnrollmentId], references: [id], onDelete: Restrict)
+
+  @@index([familyId, relationship, endedAt])
+  @@index([studentId, relationship, endedAt])
+}
+
+model FamilyAssignmentHistory {
+  id             String             @id @default(uuid()) @db.Uuid
+  familyId       String             @db.Uuid
+  studentId      String             @db.Uuid
+  relationship   FamilyRelationship
+  action         String // ASSIGNED, RELATIONSHIP_CHANGED, ENDED, etc.
+  reason         String?
+  authorizedById String             @db.Uuid
+  recordedAt     DateTime           @default(now())
+  family         Family             @relation(fields: [familyId], references: [id], onDelete: Restrict)
+  student        Student            @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  authorizedBy   User               @relation("FamilyAssignmentAuthor", fields: [authorizedById], references: [id], onDelete: Restrict)
+
+  @@index([familyId, recordedAt])
+  @@index([studentId, recordedAt])
+}
+
+model GeneralAssembly {
+  id          String           @id @default(uuid()) @db.Uuid
+  campusId    String           @unique @db.Uuid
+  name        String
+  createdAt   DateTime         @default(now())
+  campus      Campus           @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  memberships GAMembership[]
+  plans       SemesterPlan[]
+  reports     SemesterReport[]
+  meetings    GAMeeting[]
+}
+
+model GAMembership {
+  id                      String                 @id @default(uuid()) @db.Uuid
+  generalAssemblyId       String                 @db.Uuid
+  kind                    GAMemberKind
+  studentId               String?                @db.Uuid
+  ngoStaffId              String?                @db.Uuid
+  sourceAppointmentId     String?                @db.Uuid
+  sourceStaffAssignmentId String?                @db.Uuid
+  status                  GAMembershipStatus     @default(ACTIVE)
+  startedAt               DateTime               @default(now())
+  endedAt                 DateTime?
+  generalAssembly         GeneralAssembly        @relation(fields: [generalAssemblyId], references: [id], onDelete: Restrict)
+  student                 Student?               @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  ngoStaff                NGOStaff?              @relation(fields: [ngoStaffId], references: [id], onDelete: Restrict)
+  sourceAppointment       LeadershipAppointment? @relation(fields: [sourceAppointmentId], references: [id], onDelete: Restrict)
+  sourceStaffAssignment   StaffCampusAssignment? @relation(fields: [sourceStaffAssignmentId], references: [id], onDelete: Restrict)
+
+  @@index([generalAssemblyId, status])
+  @@index([studentId, status])
+  @@index([ngoStaffId, status])
+}
+
+model SemesterPlan {
+  id                String          @id @default(uuid()) @db.Uuid
+  generalAssemblyId String          @db.Uuid
+  semesterId        String          @db.Uuid
+  title             String
+  content           String
+  status            WorkflowStatus  @default(DRAFT)
+  submittedAt       DateTime?
+  decidedAt         DateTime?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  generalAssembly   GeneralAssembly @relation(fields: [generalAssemblyId], references: [id], onDelete: Restrict)
+  semester          Semester        @relation(fields: [semesterId], references: [id], onDelete: Restrict)
+  reviews           GAReview[]
+
+  @@unique([generalAssemblyId, semesterId])
+}
+
+model SemesterReport {
+  id                String          @id @default(uuid()) @db.Uuid
+  generalAssemblyId String          @db.Uuid
+  semesterId        String          @db.Uuid
+  title             String
+  content           String
+  status            WorkflowStatus  @default(DRAFT)
+  submittedAt       DateTime?
+  decidedAt         DateTime?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  generalAssembly   GeneralAssembly @relation(fields: [generalAssemblyId], references: [id], onDelete: Restrict)
+  semester          Semester        @relation(fields: [semesterId], references: [id], onDelete: Restrict)
+  reviews           GAReview[]
+
+  @@unique([generalAssemblyId, semesterId])
+}
+
+model GAReview {
+  id               String          @id @default(uuid()) @db.Uuid
+  reviewerId       String          @db.Uuid
+  semesterPlanId   String?         @db.Uuid
+  semesterReportId String?         @db.Uuid
+  decision         ReviewDecision
+  comment          String?
+  createdAt        DateTime        @default(now())
+  reviewer         User            @relation(fields: [reviewerId], references: [id], onDelete: Restrict)
+  semesterPlan     SemesterPlan?   @relation(fields: [semesterPlanId], references: [id], onDelete: Restrict)
+  semesterReport   SemesterReport? @relation(fields: [semesterReportId], references: [id], onDelete: Restrict)
+
+  @@index([semesterPlanId, createdAt])
+  @@index([semesterReportId, createdAt])
+}
+
+model GAMeeting {
+  id                String          @id @default(uuid()) @db.Uuid
+  generalAssemblyId String          @db.Uuid
+  title             String
+  agenda            String?
+  minutes           String?
+  meetingAt         DateTime
+  createdAt         DateTime        @default(now())
+  generalAssembly   GeneralAssembly @relation(fields: [generalAssemblyId], references: [id], onDelete: Restrict)
+
+  @@index([generalAssemblyId, meetingAt])
+}
+
+model Activity {
+  id               String                  @id @default(uuid()) @db.Uuid
+  campusId         String?                 @db.Uuid
+  semesterId       String?                 @db.Uuid
+  title            String
+  description      String?
+  startsAt         DateTime
+  endsAt           DateTime?
+  location         String?
+  status           ActivityStatus          @default(DRAFT)
+  isUniversityWide Boolean                 @default(false)
+  createdAt        DateTime                @default(now())
+  campus           Campus?                 @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  semester         Semester?               @relation(fields: [semesterId], references: [id], onDelete: Restrict)
+  participations   ActivityParticipation[]
+  documents        Document[]
+
+  @@index([campusId, startsAt])
+  @@index([isUniversityWide, startsAt])
+}
+
+model ActivityParticipation {
+  id           String              @id @default(uuid()) @db.Uuid
+  activityId   String              @db.Uuid
+  studentId    String              @db.Uuid
+  status       ParticipationStatus @default(REGISTERED)
+  registeredAt DateTime            @default(now())
+  recordedAt   DateTime?
+  activity     Activity            @relation(fields: [activityId], references: [id], onDelete: Restrict)
+  student      Student             @relation(fields: [studentId], references: [id], onDelete: Restrict)
+
+  @@unique([activityId, studentId])
+  @@index([studentId, status])
+}
+
+model Announcement {
+  id           String                    @id @default(uuid()) @db.Uuid
+  title        String
+  body         String
+  scope        AnnouncementScope
+  campusId     String?                   @db.Uuid
+  authorId     String                    @db.Uuid
+  publishedAt  DateTime?
+  expiresAt    DateTime?
+  createdAt    DateTime                  @default(now())
+  campus       Campus?                   @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  author       User                      @relation("AnnouncementAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  batchTargets AnnouncementBatchTarget[]
+  teamTargets  AnnouncementTeamTarget[]
+  recipients   NotificationRecipient[]
+
+  @@index([scope, publishedAt])
+  @@index([campusId, publishedAt])
+}
+
+model AnnouncementBatchTarget {
+  announcementId String       @db.Uuid
+  batchId        String       @db.Uuid
+  announcement   Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  batch          Batch        @relation(fields: [batchId], references: [id], onDelete: Restrict)
+
+  @@id([announcementId, batchId])
+}
+
+model AnnouncementTeamTarget {
+  announcementId String       @db.Uuid
+  teamId         String       @db.Uuid
+  announcement   Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  team           Team         @relation(fields: [teamId], references: [id], onDelete: Restrict)
+
+  @@id([announcementId, teamId])
+}
+
+model Document {
+  id           String            @id @default(uuid()) @db.Uuid
+  ownerType    DocumentOwnerType
+  ownerId      String?           @db.Uuid // polymorphic reference validated in service layer
+  activityId   String?           @db.Uuid
+  uploadedById String            @db.Uuid
+  storageKey   String            @unique
+  fileName     String
+  mimeType     String
+  sizeBytes    BigInt
+  createdAt    DateTime          @default(now())
+  activity     Activity?         @relation(fields: [activityId], references: [id], onDelete: Restrict)
+  uploadedBy   User              @relation("DocumentUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  @@index([ownerType, ownerId])
+}
+
+model NotificationRecipient {
+  id             String           @id @default(uuid()) @db.Uuid
+  userId         String           @db.Uuid
+  announcementId String?          @db.Uuid
+  type           NotificationType
+  title          String
+  body           String
+  readAt         DateTime?
+  createdAt      DateTime         @default(now())
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  announcement   Announcement?    @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String?  @db.Uuid
+  action     String
+  entityType String
+  entityId   String?
+  beforeData Json?
+  afterData  Json?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+  actor      User?    @relation("AuditActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([actorId, createdAt])
+  @@index([entityType, entityId, createdAt])
+}
+
+model DeviceRegistration {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @db.Uuid
+  deviceKey  String
+  platform   String
+  fcmToken   String?
+  lastSeenAt DateTime  @default(now())
+  revokedAt  DateTime?
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, deviceKey])
+  @@index([userId, revokedAt])
+}
+
+model SyncOperation {
+  id            String              @id @default(uuid()) @db.Uuid
+  userId        String              @db.Uuid
+  deviceKey     String
+  operationId   String
+  operationType String
+  payload       Json
+  status        SyncOperationStatus @default(PENDING)
+  result        Json?
+  errorMessage  String?
+  createdAt     DateTime            @default(now())
+  processedAt   DateTime?
+  user          User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, deviceKey, operationId])
+  @@index([userId, status, createdAt])
+}

@@ -1,0 +1,36 @@
+BDU-CSF Prisma schema setup
+
+1. Back up your current file:
+   backend/prisma/schema.prisma
+
+2. Replace backend/prisma/schema.prisma with the supplied schema.prisma.
+
+3. Confirm backend/.env contains DATABASE_URL for database bdu_fellowship.
+   Do not share or commit this file.
+
+4. From the backend directory run:
+   npx prisma format
+   npx prisma validate
+
+5. If validation succeeds, run:
+   npx prisma generate
+
+6. Before creating the first migration, inspect the formatted schema and make sure
+   the DATABASE_URL points to the intended empty development database:
+   npx prisma migrate dev --name initial_database
+
+7. Inspect the resulting tables:
+   npx prisma studio
+
+Important:
+- This schema targets Prisma 6.x and PostgreSQL.
+- It uses prisma-client-js with output ../generated/prisma.
+- Several organizational rules (exact leader counts, one active leadership
+  appointment per student, guardian limits, matching campus/batch/team scope,
+  and current GA eligibility) require transactional backend validation and,
+  where appropriate, PostgreSQL partial indexes or check constraints. A Prisma
+  schema alone cannot enforce all of those rules.
+- Campus transfers, role changes, and membership changes must close old records
+  and create new history records; do not overwrite historical rows.
+- The schema has not been validated against the user's local PostgreSQL server.
+  Run `npx prisma validate` locally before migration.
